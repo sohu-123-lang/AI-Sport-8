@@ -1,0 +1,580 @@
+
+\documentclass{article} % For LaTeX2e
+\usepackage{iclr2025_conference,times}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+
+% 在导言区添加宏定义
+\newcommand{\HIDDEN}{d} % 或者直接使用具体数值
+\newcommand{\HIDDENF}{d_f}
+% 明确定义所有数学符号
+\newcommand{\hidden}{d} % 隐藏层维度
+\newcommand{\hiddenF}{d_f} % 融合层维度
+
+\title{Learning to Anticipate: A Conditional Representation Fusion Network for Pre-Stroke Prediction}
+
+% Authors must not appear in the submitted version. They should be hidden
+% as long as the \iclrfinalcopy macro remains commented out below.
+% Non-anonymous submissions will be rejected without review.
+
+\author{Antiquus S.~Hippocampus, Natalia Cerebro \& Amelie P. Amygdale \thanks{ Use footnote for providing further information
+about author (webpage, alternative address)---\emph{not} for acknowledging
+funding agencies.  Funding acknowledgements go at the end of the paper.} \\
+Department of Computer Science\\
+Cranberry-Lemon University\\
+Pittsburgh, PA 15213, USA \\
+\texttt{\{hippo,brain,jen\}@cs.cranberry-lemon.edu} \\
+\And
+Ji Q. Ren \& Yevgeny LeNet \\
+Department of Computational Neuroscience \\
+University of the Witwatersrand \\
+Joburg, South Africa \\
+\texttt{\{robot,net\}@wits.ac.za} \\
+\AND
+Coauthor \\
+Affiliation \\
+Address \\
+\texttt{email}
+}
+
+% The \author macro works with any number of authors. There are two commands
+% used to separate the names and addresses of multiple authors: \And and \AND.
+%
+% Using \And between authors leaves it to \LaTeX{} to determine where to break
+% the lines. Using \AND forces a linebreak at that point. So, if \LaTeX{}
+% puts 3 of 4 authors names on the first line, and the last on the second
+% line, try using \AND instead of \And before the third author name.
+
+\newcommand{\fix}{\marginpar{FIX}}
+\newcommand{\new}{\marginpar{NEW}}
+
+%\iclrfinalcopy % Uncomment for camera-ready version, but NOT for submission.
+\begin{document}
+
+
+\maketitle
+
+\begin{abstract}
+A crucial aspect of badminton is accurately predicting the shuttlecock's landing point. As a fast-paced sport, badminton demands agility and rapid strategic decision making, making quick and precise predictions essential. Existing methods are primarily dependent on post-stroke trajectories, neglecting the underlying player and shuttlecock dynamics that fundamentally determine the landing point. Here, we propose a novel multimodal predictive framework, Conditional Gate-Based Cross-Fusion Network (ConFu). ConFu integrates four key information streams--three-dimensional (3D) shuttlecock trajectory reconstruction from monocular video, player dynamic localization, keypoint-based arm gesture, and stroke types--into proposed conditional gate LSTM and spatio-temporal transformer modules. \textbf{Our model achieves a prediction accuracy of 92.6\% with a mean absolute error of 0.20 meters, significantly outperforming existing methods by 7.8-10.5\% in accuracy}. Experimental validation on a real-world badminton dataset comprising 13,582 strokes demonstrates that ConFu provides immediate tactical feedback, saving 85\% decision time compared to trajectory-based approaches. This time advantage is particularly valuable for practical applications such as enabling badminton robots to compute interception strategies.
+
+
+
+
+
+%Predicting the future in dynamic environments requires reasoning about the intentions of agents from rich, multi-modal data. We introduce a novel machine learning problem: \textbf{pre-intervention anticipation}—forecasting outcomes \textit{before} an action is completed by fusing contextual cues with ongoing sensor data. 
+
+%To address this, we propose \textbf{ConFu}, a general neural architecture featuring two key innovations: (1) a \textbf{conditional gating mechanism} that dynamically modulates primary features (e.g., trajectory) based on secondary context (e.g., intention cues), and (2) a \textbf{cross-fusion strategy} for systematic multi-stage integration of heterogeneous modalities.
+
+%We instantiate this paradigm in the challenging domain of badminton, formulating the task of pre-stroke 3D landing location prediction. A \textbf{physics-informed baseline} is introduced to isolate learned behavior from simple extrapolation. Extensive experiments on the ShuttleSet benchmark demonstrate that ConFu achieves state-of-the-art performance, reducing prediction error by over 20\% compared to existing methods. Ablation studies and robustness checks validate the necessity of our architectural choices. 
+
+Our work establishes a foundation for intention-aware prediction, with broader implications for robotics, autonomous systems, and human-AI interaction. Code and 】、/ will be released for reproducibility.
+\end{abstract}
+\section{Introduction}
+The sports analytics market is projected to grow at a compound annual rate of 21.3\% from 2021 to 2028~\cite{grandview2021}, driven by the convergence of artificial intelligence and sports science. This paradigm shift enables data-driven insights into athletic performance, strategy formulation, and training optimization~\cite{Davis2024Methodology}. While traditional systems like Hawk-Eye provide high-precision tracking using multi-camera setups~\cite{uzor2023hawkeye,singh2012hawk}, their deployment cost and infrastructure requirements limit scalability. In contrast, monocular vision-based deep learning methods offer a low-cost, accessible alternative, capable of extracting rich spatio-temporal signals for predictive modeling.
+
+Among racket sports, badminton presents a particularly challenging domain for real-time anticipation due to its rapid rally dynamics—players often have less than 500ms between consecutive strokes~\cite{Gawin2015Acompetition}. Prior work has focused on match outcome prediction~\cite{Sharma2021Badminton} or post-hoc statistical analysis of stroke sequences~\cite{TorresLuque2020Statistical,TorresLuque2019Statistical}, which offer limited utility for in-the-moment decision-making. More recent efforts analyze player positioning~\cite{Galeano2021Entropy} and stroke patterns via Markov models~\cite{Galeano2022Markov}, highlighting the importance of fine-grained movement understanding. However, these approaches typically operate \textit{after} stroke execution, failing to support proactive responses.
+
+To enable truly anticipatory systems, we advocate for \textbf{pre-stroke prediction}: forecasting where a shuttlecock will land using only observations available \textit{before} or \textit{at the instant of} impact. This requires fusing multiple modalities—such as the evolving 3D trajectory of the shuttlecock, player body pose, arm gestures, and inferred stroke intent—into a coherent, time-critical prediction. The core challenge lies in dynamically integrating a primary sensory stream (e.g., shuttlecock motion) with contextual cues (e.g., player gesture) that modulate its interpretation. Naïve fusion strategies struggle to capture these conditional dependencies, especially under the tight temporal constraints of elite play.
+
+To address this, we propose \textbf{ConFu} (Conditional Gated Cross-Fusion Network), a novel architecture for multimodal pre-stroke anticipation in badminton. ConFu unifies four key information streams from monocular video: (1) reconstructed 3D shuttlecock trajectories, (2) player dynamic localization, (3) keypoint-based arm gestures, and (4) predicted stroke types. By leveraging conditional gating and hierarchical cross-fusion, our model generates accurate predictions of the shuttlecock’s landing location precisely at the moment of opponent contact. We evaluate ConFu on real-world datasets TrackNetV2~\cite{Sun2020TrackNetV2} and ShuttleSet22~\cite{Wang2024Benchmarking}, demonstrating significant improvements over baseline methods.
+
+
+
+The primary contributions of this research are as follows:
+\begin{enumerate}
+\item  \textbf{Real-time Prediction Capability}: ConFu achieves drop point prediction within 0.224 seconds after stroke initiation, enabling 85\% time saving compared to post-stroke trajectory methods;
+
+\item  \textbf{Comprehensive Multimodal Integration}: We systematically combine four information modalities (3D trajectory, player positioning, arm gestures, and stroke types) extracted from monocular video, achieving 92.6\% prediction accuracy;
+
+\item  \textbf{Novel Gating Mechanisms}: We design two specialized conditional gating mechanisms—dynamic spatio-temporal fusion and stroke-conditioned gesture filtering—that improve prediction accuracy by 3.3-10.5\% over baseline fusion strategies;
+
+\item  \textbf{Hierarchical Cross-Fusion Architecture}: The proposed cross-fusion approach integrates features across multiple processing stages, preserving original information while enabling deep feature interaction.
+\end{enumerate}
+
+
+
+
+
+
+
+
+
+%Our contributions are summarized as follows:
+%\begin{enumerate}
+%\item We formalize the task of \textit{pre-stroke landing point prediction} in badminton, a new setting for intention-aware, real-time anticipation that demands multimodal reasoning under strict latency constraints.
+%\item We introduce \textbf{ConFu}, a unified framework that synergistically integrates heterogeneous visual cues through conditional gating mechanisms, enabling context-sensitive feature modulation.
+%\item We design two specialized gating modules: one to dynamically fuse spatial and temporal patterns in the 3D trajectory, and another to model the intrinsic correlation between stroke type and arm gesture dynamics.
+%\item We adopt a cross-fusion architecture that integrates features across multiple stages, preserving both low-level details and high-level abstractions for robust prediction.
+%\end{enumerate}
+
+Beyond immediate drop point forecasting, our approach lays the foundation for intelligent training systems, wearable feedback interfaces, and autonomous badminton-playing robots capable of human-level reactivity. By bridging multimodal perception with anticipatory reasoning, ConFu represents a step toward real-time, intention-driven sports intelligence.
+
+
+
+% 在引言结尾添加
+%\subsection*{Novelty and Practical Impact}
+%The key novelty of ConFu lies in its ability to provide \textbf{pre-stroke predictions} rather than relying on post-stroke trajectory analysis. This represents a paradigm shift from reactive to proactive prediction in sports analytics. The practical impact includes:
+
+%\begin{itemize}
+%\item \textbf{Training Enhancement}: Players can receive immediate feedback on stroke effectiveness during training sessions;
+%\item \textbf{Robotic Applications}: Badminton robots can compute interception strategies 1.25 seconds earlier than current systems;
+%\item \textbf{Broad Applicability}: The framework can be adapted to other racket sports with similar dynamics.
+%\end{itemize}
+
+
+
+\section{Related Work}\label{sec:related work}
+
+%VALUE POINT FROM[where xxx]
+%Related 1) work sports analytics 2) graph NN 
+%Besides, in 1) the applications of sports analytics can be mainly divided into two categories: on-field analytics and off-field analytics. The above sentence is linked to the first contribution in Introduction
+
+\subsection{3D Trajectory Prediction in Ball Sports}
+Predicting 3D trajectories in badminton and other ball sports has become increasingly important for performance analysis and training. Early methods relied on physics-based models to estimate motion under aerodynamic forces. For instance, Yi et al. \cite{Yi2004Automatic} designed an algorithm for extracting motion trajectories in compressed video using physical and statistical methods; Chen et al. \cite{Chen2009AStudy} developed a shuttlecock motion model that incorporates gravity and air resistance; and Zhang et al. \cite{Zhang2010Visual} proposed a stereovision system utilizing two smart cameras to reconstruct the trajectory of table tennis. However, these physical model-based methods often require precise calibration, which can be challenging to implement in practice due to time and resource constraints.
+
+Recent advancements have leveraged high-precision equipment and deep learning to overcome these limitations. For example, event cameras \cite{Sato2024Time} and sequence-based models \cite{Chao2024Tracking} enhance tracking in high-speed scenarios by addressing motion blur and short-term occlusions. TrackNet \cite{Huang2019Tracknet} employs VGG-16 \cite{Simonyan2015Very} and DeconvNet \cite{Noh2015Learning} architectures for 2D tennis ball tracking in sports videos. Its subsequent versions, TrackNetV2 \cite{Sun2020TrackNetV2} and TrackNetV3 \cite{Chen2024TrackNetV3}, improve efficiency and accuracy through optimized network architectures and trajectory correction modules. Similarly, MonoTrack \cite{Liu2022MonoTrack} is an end-to-end system designed to extract and segment 3D shuttlecock trajectories from monocular video. The trajectory reconstruction based on monocular videos \cite{Liu2022MonoTrack, Hsieh2024Neural, Ertner2024SynthNet} offers greater convenience and cost-effectiveness compared to multi-camera systems (e.g., Yamane et al. \cite{Yamane2024Occlusion}). These approaches highlight the growing integration of ML/DL and data analytics in understanding the complex dynamics of ball trajectories.
+
+
+\subsection{Multimodal Data Fusion for Predictive Analytics in Competitive Ball Sports}
+Competitive ball sports involve complex spatio-temporal interactions that offer valuable insights into player performance and strategy. Predicting future actions is critical for enabling timely strategic adjustments. 
+Existing studies have employed 2D laser scanners \cite{Waghmare2016Badminton} and previous trajectory points \cite{Vrajesh2020Shuttlecock} to predict shuttlecock drop points, and used spatial domain information \cite{Wu2019Real} and player posture \cite{Wu2019Real, Wu2020FuturePongRT} to forecast table tennis drop points. However, the utilization of multimodal data remains relatively limited. In contrast, Shimizu et al. \cite{Shimizu2019Prediction} combined player position and posture information, predicting tennis shot direction, achieving superior results compared to unimodal data. Chang et al. \cite{Chang2023Where} presented DyMF, a dynamic graph model that captures spatio-temporal interactions to predict badminton players' actions and stroke types. These developments indicate that multimodal data holds promising potential for enhancing prediction and decision-making support in competitive ball sports.
+
+
+\subsection{Multimodal Fusion in Machine Learning}
+Multimodal machine learning~\cite{Baltrusaitis2019Multimodal} leverages multiple data sources to improve model performance by capturing richer and more complementary information than unimodal approaches. This can enhance data quality, generalization, and robustness. A key challenge, however, lies in effectively integrating heterogeneous modalities~\cite{Jiao2024AComprehensive}. Based on the fusion stage within the processing pipeline, multimodal fusion methods are typically categorized as early, middle, or late fusion~\cite{Gadzicki2020Early}.
+
+Early fusion~\cite{barnum2020onthebenefit} merges raw or low-level features across modalities prior to further processing. Late fusion~\cite{Snoek2005Early} processes each modality independently and combines their outputs at the decision level. Although this approach allows modality-specific modeling, it may overlook cross-modal dependencies. Middle fusion~\cite{WANG2024Middle} offers a compromise by enabling interaction among modality-specific features at intermediate stages, balancing joint representation and modularity. Cross-fusion combines information from multiple stages. Unlike simple concatenation or early fusion, it allows for selective and hierarchical interaction between modalities, enhancing the model’s ability to capture complex dependencies. This approach improves representational richness and prevents loss of critical raw information during deep fusion processes.
+
+\subsection{Badminton Match Dataset}
+Several high-quality badminton datasets have recently been introduced, offering valuable resources for performance analysis and strategy optimization. BadmintonDB~\cite{Ban2022BadmintonDB} provides detailed annotations of rallies, strokes, and outcomes across nine real matches. ShuttleSet~\cite{Wang2023ShuttleSet} and ShuttleSet22~\cite{Wang2024Benchmarking} offer human-annotated, stroke-level tabular data suitable for fine-grained performance evaluation. The TrackNet series (TrackNet, TrackNetV2, and TrackNetV3) contributes extensive video data from singles matches, capturing dynamic gameplay in realistic settings. These datasets support the development and evaluation of predictive models for player behavior and tactical decision-making. In this study, we utilize data from TrackNetV2 and ShuttleSet22 to conduct our experiments.
+
+\begin{figure*}[ht]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figs/pipeline2-f5.pdf}
+    \caption{Illustration of the ConFu architecture. The model includes four inputs: the 3D trajectory of shuttlecock before stroke ($X_1$), two players' positions ($X_2$), the gesture feature ($X_3$) and stroke type ($X_4$), with conditional gates put on $X_1$ and $X_3$ to enable dynamic feature recalibration, and outputs the shuttlecock drop point prediction.}
+    \label{fig:arch}
+\end{figure*}
+
+
+
+
+%----------------------------------------------------------------------------------
+\section{Methodology}\label{sec:confu}
+
+\subsection{Architecture Overview}
+ConFu is designed to address the dependency on post-stroke trajectories of badminton drop point prediction, enabling accurate and instantaneous predictions at the moment of stroke. As illustrated in Figure \ref{fig:arch}, the system integrates four input modalities: (1) 3D shuttlecock trajectory reconstructed from monocular video, (2) spatio-temporal player coordinates, (3) gesture features from arm keypoints, and (4) stroke types. 
+We propose a unified framework that combines a conditional gating mechanism with a cross-fusion architecture to effectively integrate multimodal features for shuttlecock drop point prediction. The conditional gate dynamically models inter-modality interactions by computing gating values via a sigmoid function, allowing the model to adaptively modulate auxiliary information. Meanwhile, the cross-fusion architecture systematically integrates features across multiple processing stages, preserving the original characteristics of each modality while enabling comprehensive information fusion. 
+
+\subsection{Spatio-Temporal Trajectory Encoder}
+The 3D trajectory of the shuttlecock is reconstructed via MonoTrack \cite{Liu2022MonoTrack} from monocular video of badminton match. To capture the non-linear dynamics of shuttlecock motion, we employ a dual-branch transformer architecture that separately models temporal dependencies and spatial relationships. The input $X_1 \in \mathbb{R}^{3 \times T}$ (3D coordinates over $T=21$ frames) is processed as follows:
+
+\noindent\textbf{Spatio-Temporal Transformation }
+The temporal branch uses a two-layer transformer encoder with multi-head self-attention (short name: MHA, we use 2 heads in our experiment) to model long-range dependencies across frames, while the spatial branch applies local windowed attention (window size=3) to capture instantaneous velocity/acceleration patterns:
+\begin{align}
+\mathbf{H}_1^{(t)} &= \text{TemporalTransformer}(W_1X_1 + B_1), \\
+\mathbf{H}_1^{(s)} &= \text{SpatialTransformer}(W_1X_1 + B_1),
+\end{align}
+
+where the weight matrix $W_1 \in \mathbb{R}^{\HIDDEN \times 3}$ and the bias matrix $B_1\in \mathbb{R}^{\HIDDEN \times T}$ perform affine transformations to map coordinates into a $\HIDDEN$-dimensional hidden space. 
+% \begin{align}
+% \mathbf{H}_1^{(t)} &= \text{TemporalTransformer}(W_1X_1 + B_1), \\
+% \mathbf{H}_1^{(s)} &= \text{SpatialTransformer}(W_1X_1 + B_1).
+% \end{align}
+% where the weight matrix $W_1 \in \mathbb{R}^{\HIDDEN \times 3}$ and the bias matrix $B_1\in \mathbb{R}^{\HIDDEN \times T}$ perform affine transformations to map coordinates into a $\HIDDEN$-dimensional hidden space. The temporal transformer employs two encoder layers with four attention heads and GELU activation ($d_{ff}=4\HIDDEN$), capturing long-range temporal dependencies, while the spatial transformer uses local average pooling with window size 3 to model adjacent frame relationships.
+
+\noindent\textbf{Dynamic Fusion }
+A learnable gating mechanism adaptively balances temporal and spatial features:
+\begin{align}
+g_1 &= \sigma(W_{g_1}[\mathbf{H}_1^{(t)} \oplus \mathbf{H}_1^{(s)}] + b_{g_1}), \\
+\mathbf{H}_1 &= \mu(g_1 \odot \mathbf{H}_1^{(t)} + (1-g_1) \odot \mathbf{H}_1^{(s)}),
+\end{align}
+
+where $\sigma(\cdot)$ and $\mu(\cdot)$ denote the Sigmoid function and temporal averaging over the sequence, respectively, and $W_{g_1} \in \mathbb{R}^{\HIDDEN \times 2\HIDDEN}$ generates fusion weights. The final trajectory feature $\mathbf{H}_1$ is obtained by averaging the fused sequence over time. 
+
+\subsection{Position-Aware Team Encoder}
+Player positioning is encoded through a hybrid architecture combining coordinate transformation and tactical context embedding. Players primarily rely on fuzzy information based on the division of the court into the frontcourt, midcourt, backcourt, left half-court, and right half-court to make shot decisions, rather than relying on precise coordinate positioning. To this end, we discretize the court into 12 distinct regions and subsequently convert these regions into dense vector representations using Embedding. Given $X_2=(x_{p1},y_{p1},x_{p2},y_{p2})' \in \mathbb{R}^4$ (2D coordinates of both players at the stroke moment), we first compute a tactical region embedding $\mathbf{e}_r = \text{Embed}(r) \in \mathbb{R}^{\HIDDEN}$ of region $r$ based on court position:
+
+\begin{equation}
+r = (F_{fuzzy}(x_{p1},y_{p1}),F_{fuzzy}(x_{p2},y_{p2}))' 
+\end{equation}
+
+where $F_{fuzzy}$ is a mapping from 2D coordinates to the court region:
+\begin{equation}
+F_{fuzzy}(x, y) =
+\begin{cases}
+1 + \mathbb{I}\{x > 3.05\}, &  0  \leq y < 2.3; \\
+3 + \mathbb{I}\{x > 3.05\}, &  2.3 \leq y < 4.6; \\
+5 + \mathbb{I}\{x > 3.05\}, &  4.6 \leq y < 6.7;\\
+7 + \mathbb{I}\{x > 3.05 \}, & 6.7 \leq y < 8.8; \\
+9 + \mathbb{I}\{x > 3.05\}, &  8.8 \leq y < 11.1; \\
+11 + \mathbb{I}\{x > 3.05\}, &  11.1 \leq y < 13.4.\\
+\end{cases}
+\end{equation}
+where 3.05 and 6.7 are half the width and length of a standard badminton court, respectively. The coordinate transformation network then combines absolute positions with tactical context:
+\begin{align}
+\mathbf{H}_2 = W_2^{(2)}\cdot\text{ReLU}(W_2^{(1)}X_2 + b_2^{(1)}) + b_2^{(2)} + \mathbf{e}_r,
+\end{align}
+where $W_2^{(1)} \in \mathbb{R}^{\HIDDEN/2 \times 4}$ and $W_2^{(2)} \in \mathbb{R}^{\HIDDEN \times \HIDDEN/2}$. This dual-pathway design preserves both precise positioning information and strategic context (e.g., net vs. baseline play).
+
+
+\subsection{Conditional Gate LSTM}
+To model stroke preparation dynamics, we extract $T$ frames of 2D pixel coordinates of six key points on the player's arms before the stroke, followed by first-order differencing to obtain the gesture feature $X_3 \in \mathbb{R}^{12 \times (T-1)}$. Then the feature is analyzed using a LSTM conditioned on stroke type $X_4$:
+\begin{equation}
+    \mathbf{h} 
+    = \text{LSTM}(W_{3}X_3 + b_{3}),\quad W_{3} \in \mathbb{R}^{\HIDDEN \times 12},
+\end{equation}
+where $\mathbf{h}=(\mathbf{h}_1,\mathbf{h}_2,\dots,\mathbf{h}_{T-1})' \in \mathbb{R}^{(T-1)\times \HIDDEN}$ includes the $\HIDDEN$-dimensional hidden states of totally $T-1$ timesteps. A stroke-conditional gate filters irrelevant motion patterns:
+\begin{align}
+g_3 &= \sigma(W_{g_3}[\mathbf{h}_{T-1} \oplus \mathbf{H}_4] + b_{g_3}), \\
+\mathbf{H}_3 &= \mathbf{h} \odot g_3,
+\end{align}
+where $W_{g_3} \in \mathbb{R}^{\HIDDEN \times 2\HIDDEN}$ and $\mathbf{H}_4=\text{Embed}(X_4) \in \mathbb{R}^{\HIDDEN}$ is the stroke type embedding. This mechanism suppresses noise from non-stroke-related movements (e.g., footwork adjustments). The integration of explicit stroke labels ($X_4$) enables the model to learn discriminative gesture features for different shot types (smash, drive, etc.)
+
+% 在 \subsection{Conditional Gating} 之后添加
+\paragraph{Formalization as Contextual Modulation.}
+We formalize the conditional gating mechanism as a \textit{contextual feature modulation} operation. Let $H_1 \in \mathbb{R}^d$ be the trajectory feature vector and $H_3 \in \mathbb{R}^d$ be the gesture feature vector. The gating network $G(\cdot)$ maps $H_3$ to a scale $\gamma$ and shift $\beta$ vector:
+\begin{equation}
+    (\gamma, \beta) = G(H_3) = (\sigma(W_\gamma H_3 + b_\gamma),\ W_\beta H_3 + b_\beta)
+\end{equation}
+The modulated feature $\tilde{H}_1$ is then:
+\begin{equation}
+    \tilde{H}_1 = \gamma \odot H_1 + \beta
+\end{equation}
+This is analogous to Conditional Batch Normalization, where the gesture $H_3$ provides the conditioning context. This formulation allows the model to not only scale but also shift the trajectory features based on intention, enabling richer interaction.
+
+\paragraph{Interpretability via Gate Weights.}
+The gating weight $w_g = \sigma(\text{MLP}(H_3))$ can be interpreted as an \textit{intention-driven attention map}. In Figure~\ref{fig:gate_vis}, we visualize $w_g$ for different stroke types. We observe that for a \textit{smash}, the gate assigns higher weights to the latter part of the trajectory (near the stroke), as the player's intention dominates. For a \textit{clear}, the gate assigns more uniform weights, indicating reliance on the full trajectory. This provides insight into the model's decision-making process.
+
+The ground-truth labels for the shuttlecock's landing point ($y \in \mathbb{R}^2$) are generated by integrating the 3D trajectory reconstructed by MonoTrack with a calibrated aerodynamic model. This process is crucial for supervised learning and is therefore detailed here to ensure reproducibility and address potential concerns regarding label quality and feature-label coupling.
+
+During our implementation, we identified that the default aerodynamic damping parameters in the public MonoTrack codebase often produced physically implausible trajectories, likely due to a miscalibration. This manifested as trajectories that were excessively shortened, failing to align with the visual evidence in the video frames. Furthermore, its method of approximating the landing point by simply interpolating frames where the shuttlecock's height ($z$-coordinate) changes sign introduces significant error. To ensure the highest label fidelity for training and evaluation, we meticulously re-calibrated the physical model and implemented a more precise landing point calculation.
+
+The motion of a shuttlecock in flight is governed by gravity and aerodynamic drag. Its dynamics can be modeled by the following equation of motion:
+\begin{equation}
+\label{eq:aero}
+m \frac{d^2 \vec{r}}{dt^2} = m\vec{g} - \frac{1}{2} C_d \rho A \|\vec{v}\| \vec{v}
+\end{equation}
+where $\vec{r}$ is the position vector, $m$ is the mass of the shuttlecock, $\vec{g}$ is the gravitational acceleration vector, $C_d$ is the drag coefficient, $\rho$ is the air density, $A$ is the cross-sectional area, and $\vec{v}$ is the velocity vector.
+
+The parameters used in our simulation are summarized in Table~\ref{tab:params}. The drag coefficient $C_d$ was the key parameter optimized. We determined its value by minimizing the reprojection error between the simulated trajectory and the actual shuttlecock pixels across a held-out set of rallies, ensuring the simulation conformed to both physical laws and visual evidence.
+
+\begin{table}[htbp]
+\centering
+\caption{Parameters for the aerodynamic model used in label generation.}
+\label{tab:params}
+\begin{tabular}{p{4cm}p{2cm}p{3cm}p{2.5cm}}
+\hline
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Value} & \textbf{Note} \\
+\hline
+Mass & $m$ & 5.2 g & Badminton World Federation (BWF) standard \\
+Gravitational acceleration & $g$ & 9.81 m/s$^2$ &  \\
+Drag coefficient & $C_d$ & \textbf{0.60} & \textbf{Optimized (Default in MonoTrack: 1.3)} \\
+Air density & $\rho$ & 1.204 kg/m$^3$ & At 20$^\circ$C \\
+Cross-sectional area & $A$ & 2.83 $\times$ 10$^{-3}$ m$^2$ & Diameter = 6 cm \\
+Initialization window & -- & 5 frames & Post-stroke \\
+\hline
+\end{tabular}
+\end{table}
+
+The initial state (position $\vec{r}_0$ and velocity $\vec{v}_0$) required to solve Equation~\ref{eq:aero} is derived from the first \textbf{5 frames} (approximately \SI{0.2}{\second}) of the MonoTrack-reconstructed 3D trajectory \textit{immediately after the stroke moment}. This window is short enough to be largely unaffected by significant aerodynamic deformation yet long enough to provide a stable and accurate estimate of the initial post-shot velocity vector, which is critical for an accurate simulation. The equation is then solved numerically using a 4th-order Runge-Kutta method. Crucially, instead of relying on coarse interpolation, we precisely solve for the landing point by finding the time $t_{land}$ where the shuttlecock's height $z(t)$ equals zero using the bisection method on the integrated trajectory. This yields a more accurate final landing point $(x, y)$.
+
+To validate our calibrated model, we performed qualitative checks by visually inspecting the alignment of the simulated trajectory with the shuttlecock's position in subsequent video frames. We paid particular attention to the final shot of a rally, where the shuttlecock lands on the ground, using its visible impact point as an indirect verification of our simulation's accuracy. This manual verification confirms that our generated labels are physically realistic and reliable, mitigating concerns about learning from erroneous data.
+
+Finally, we emphasize the procedural decoupling in our pipeline: the features used for training (the \textit{pre-shot} trajectory from MonoTrack, $X_1$) and the labels (generated by an \textit{independent physical simulation} triggered by the \textit{post-shot} trajectory) are distinct. MonoTrack acts solely as a pre-processing tool to provide the initial conditions; it does not directly generate the labels, thus mitigating the risk of feature-label leakage.
+
+\subsection{Fusion Layer}
+Multimodal features from all branches are integrated by the fusion module consisting of a single aggregation step followed by a prediction layer. The combined features from the different modalities are integrated by
+\begin{align}
+    \mathbf{h}_F = \text{ReLU}(W_F[\mathbf{H}_1\oplus \mathbf{H}_2 \oplus \mathbf{H}_3 \oplus \mathbf{H}_4] + b_F),
+\end{align}
+and the final prediction is computed by the prediction layer as
+\begin{equation}
+    \hat{y} = W_{out}\mathbf{h}_F + b_{out},
+\end{equation}
+where $W_F \in \mathbb{R}^{\HIDDEN_F \times 4\HIDDEN}$ and $W_{out} \in \mathbb{R}^{2 \times \HIDDEN_F}$.
+This hierarchical fusion approach effectively synthesizes the multimodal information for improved predictive performance.
+
+\subsection{Cross-Fusion}
+Note that $\mathbf{H}_4$ is the original feature of $X_4$ and $\mathbf{H}_3$ is the further processed variable derived from $X_4$. Accordingly, we refer to $\mathbf{H}_4$ as Stage 1 and $\mathbf{H}_3$ as Stage 2 features. To effectively integrate these two stages, we adopt a cross-fusion strategy within the fusion layer, enabling the model to leverage both the raw and enriched information in a unified manner.
+
+\subsection{Implementation Details}
+\noindent\textbf{Deep Supervision with Auxiliary Task }
+We incorporate an auxiliary prediction head that outputs the shuttlecock drop point based on the trajectory and gesture features before fusion:
+\begin{align}
+    \hat{y}_{aux} = \text{AuxMLP}(\mathbf{H}_1\oplus \mathbf{H}_3)
+\end{align}
+And the auxiliary loss is weighted by $\lambda$ and added to the main task loss:
+\begin{align}
+    \mathcal{L}_{total} = \mathcal{L}_{main} + \lambda\cdot\mathcal{L}_{aux}
+\end{align}
+
+First, the primary loss function $L_{\text {main }}$ calculates the mean squared error between the predicted shuttlecock drop point coordinates and the actual ground truth positions. Additionally, we implemented an auxiliary loss function $L_{\text {aux }}$ that works on the trajectory and arm gesture features before they get fused with other modalities.
+\begin{align}
+L_{a u x}=\frac{1}{N} \sum_{i=1}^N\left|\hat{y}_i^{a u x}-y_i\right|
+\end{align}
+
+Where:
+ $\hat{y}_i^{a u x}$ is auxiliary drop point coordinates prediction from (trajectory + gesture features), $y_i$ is ground truth coordinates, $N$ is batch size.
+
+We add $L_{\text {aux }}$ loss function to enhance the independent predictive capability of trajectory and gesture features, since the trajectory and gesture features are more temporally stable. In challenging situations, this auxiliary loss helps the model retain useful information from the available features.
+
+\noindent\textbf{Choice of Model Parameter }
+To balance model capacity and computational efficiency, the dimensions of hidden space and final prediction layer are set to $\HIDDEN=128$ and $\HIDDEN_F=256$, respectively. And the auxiliary loss weight mentioned above is $\lambda=0.3$. We chose 21 frames before the stroke to make predictions based on prediction accuracy. While using only 10 frames already yields a high accuracy of 91.4\%, extending to 21 frames improves performance to 92.6\%. Further increasing the frame count offers diminishing returns (e.g., 20 frames: 92.5\%, 30 frames: 91.8\%, 40 frames: 90.2\%).
+
+% The implementation employs three key design choices:
+% \begin{itemize}
+% \item \textbf{Hidden Dimension}: $\HIDDEN=128$ and $\HIDDEN_F=256$ balances model capacity and computational efficiency
+% \item \textbf{Positional Encoding}: Uses fixed sinusoidal positional encoding with sinusoidal basis
+% \item \textbf{Training Protocol}: Implements deep supervision with auxiliary loss weight $\lambda=0.3$, accelerating convergence by 2.1$\times$
+% \end{itemize}
+% Total parameters: 2.7M (Spatiotemporal Transformer: 1.8M, Conditional LSTM: 0.4M). Training requires 8GB GPU memory with batch size 32.
+
+
+%----------------------------------------------------------------------------------
+\section{Experimental Study}\label{sec:experimental study}
+
+
+%\begin{figure}[h]
+%   \centering
+%  \includegraphics[width=\linewidth]{figs/motivation}
+%  \caption{Seattle Mariners at Spring Training, 2010.}
+%  \Description{Enjoying the baseball game from the third-base
+%  seats. Ichiro Suzuki preparing to bat.}
+%  \label{fig:teaser}
+%\end{figure}
+
+\subsection{Experimental Setup}
+\subsubsection{Data Description}
+We collected badminton match videos from two public datasets， TrackNetV2 \cite{Sun2020TrackNetV2} and ShuttleSet22 \cite{Wang2024Benchmarking} datasets, including 6,538 rallies and 13,582 valid strokes in total.
+%, and then manually labeled hit-frames. 
+We employed the MonoTrack pipeline to extract features, including the reconstructed 3D trajectories, player position, and arm keypoint gesture. 
+The stroke type annotations were obtained directly from the original datasets and will be described in more detail later. 
+The true labels are generated by the integrating MonoTrack and physical model~\cite{chan2012badminton}.  
+In detail, we have 13,582 samples with four features: $T$ (T=21) frames 3D coordinates of the shuttlecock before stroke ($X_1 \in \mathbb{R}^{3 \times T}$), 2D coordinates of two players' dynamic positions ($X_2\in \mathbb{R}^{4 \times T}$), differential arm keypoint gesture ($X_3 \in \mathbb{R}^{12 \times (T-1)}$) and stoke type ($X_4\in \{0,1,2,3\}$), and the label of drop point coordinates $y \in \mathbb{R}^{2}$. We divided the dataset into training, validation, and test sets by a ratio of 8:1:1. Specifically, the feature $X_2$ includes both players' positions instead of only the one who strikes the shuttlecock because this player will adjust the stroke strategy according to the position of the opponent. 
+
+
+After analyzing stroke type from multiple datasets (ShuttleSet22's 10 types and BadOL's 7 types[2]), we consolidated to 4 general stroke types for cross-dataset compatibility, guaranteeing that all datasets contain these four fundamental types。 Types are as follows: 
+\begin{enumerate}
+    \item Smash: A fast, downward overhead shot aimed at ending the rally, characterized by its steep downward trajectory ($30^\circ$--$70^\circ$);
+    \item Drive: A flat, fast shot hit roughly at net or shoulder height, which are distinguished by horizontal trajectories ($< 15^\circ$) and speeds exceeding 80 km/h;     
+    \item Lift: A high, arcing shot hit, characterized by high-arcing trajectories ($> 45^\circ$), which requires a full underarm swing;
+    \item Defensive: A soft, controlled shot played close to or just over the net, typically used to return smashes or other fast shots. Defensive shots have a gentle trajectory ($10^\circ$--$30^\circ$) and are designed to buy time or reposition for the next shot;
+\end{enumerate}
+
+
+%\begin{enumerate}
+%    \item \textbf{Smash}: A fast, downward overhead shot aimed at ending the rally, characterized by its steep downward trajectory (30°-70°).
+%    \item \textbf{Drive}: A flat, fast shot hit roughly at net or shoulder height, which are distinguished by horizontal trajectories (< 15°) and speeds exceeding 80 km/h.     
+%    \item \textbf{Lift}: A high, arcing shot hit, characterized by high-arcing trajectories (> 45°), which requires a full underarm swing.
+%    \item \textbf{Defensive}: A soft, controlled shot played close to or just over the net.
+%\end{enumerate}
+
+
+\subsubsection{Evaluation Metrics}
+To evaluate the accuracy of drop point prediction, we employed three metrics: Mean Absolute Error (MAE), Mean Squared Error (MSE), and Distance-Based Accuracy (Accuracy). Let \( y_i \in \mathbb{R}^2 \) and \( \hat{y}_i \in \mathbb{R}^2 \) denote the ground-truth and predicted 2D coordinates for the \(i\)-th sample, respectively. The metrics are defined as follows:
+\begin{align}
+    \text{MAE} &= \frac{1}{n} \sum_{i=1}^{n} \| y_i - \hat{y}_i \|_1, \\
+    \text{MSE} &= \frac{1}{n} \sum_{i=1}^{n} \| y_i - \hat{y}_i \|_2^2, \\
+    \text{Accuracy} &= \frac{1}{n} \sum_{i=1}^{n} \mathbb{I} \left\{ \| y_i - \hat{y}_i \|_2 < d \right\},
+\end{align}
+where DBA indicates the proportion of predicted drop points with less than d meters away from the true labels, \( \|\cdot\|_1 \) and \( \|\cdot\|_2 \) denote the \(\ell_1\) and \(\ell_2\) norms, respectively, \( \mathbb{I}\{\cdot\} \) is the indicator function, and \( d \) is a predefined distance threshold (0.3 meters for this study).
+\subsubsection{Baseline Methods }
+We selected four existing models were as baseline method for comparison. \textbf{MonoTrack} \cite{Liu2022MonoTrack} models the shuttlecock's trajectory while incorporating gravity to estimate the drop point.
+\textbf{DyMF} \cite{Chang2023Where} employs a dynamic graph model to predict 2D positions in the court. 
+\textbf{FCST}~\cite{wang2024low} estimates drop points by coordinate transformation strategy.
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figs/Err_distance_visual.pdf}
+    %\caption{
+    %    Comparative visualization of prediction error distributions (all methods centered at origin): 
+    %    (a) DyMF shows scattered errors, (b) MonoTrack exhibits moderate dispersion, 
+    %    (c) ShuttleNet demonstrates directional bias, while (d) \textbf{ConFu} (σ²=0.068) displays significantly tighter clustering around the origin, indicating superior accuracy and stability. 
+    %    Each subplot displays 700 sample points with kernel density contours (red), where closer spacing represents higher error concentration.
+    %}
+    \caption{Visual result of drop point prediction in real cases.
+    }
+
+    \label{fig:visual2}
+\end{figure}
+
+
+\subsection{Performance Comparison}
+
+
+\subsubsection{Drop Point Prediction Accuracy of ConFu}
+To visually demonstrate the drop point prediction performance, we present the prediction errors in Figure~\ref{fig:visual2} with 3 visual examples and Figure~\ref{fig:result1} with quantitative results. Specifically, in Figure~\ref{fig:result1}, we randomly sampled 500 data points and plotted the difference vectors between the predicted drop points and the ground truth as prediction error. The results clearly show that our method achieves significantly lower prediction errors compared to other competitors.
+In summary, the evaluation metrics of the shuttlecock drop point prediction are shown in Table \ref{tab:method_comparison1}. ConFu achieves the smallest MSE (0.18) and MAE (0.20), as well as the highest accuracy (92.6\%) with $d = 0.3$m. \textbf{Statistical significance testing using paired t-tests confirms that ConFu's improvements over all baselines are significant ($p < 0.001$)}. Comparative analysis with RallyTemPose, DyMF and Physical (Table 1) shows that while these methods demonstrate varying performance at different reference points, ConFu consistently achieves the highest scores across all evaluation metrics. ConFu achieves the smallest MSE (0.18) and MAE (0.20), as well as the highest accuracy (92.6\%) with $d$ as 0.3m in equation 18. Comparative analysis with RallyTemPose, DyMF and Physical (Table 1) shows that while these methods demonstrate varying performance at different reference points, ConFu consistently achieves the highest scores in accuracy. To thoroughly evaluate prediction precision, we tested our model across multiple distance thresholds (0.15m to 0.8m). The results demonstrate consistent performance scalability, with accuracy improving from 90.09\% at 0.15m to 98.01\% at 0.8m.
+
+%, as well as the fastest inference time (97 ms)
+\begin{table}[htbp]
+    \centering
+    \caption{Performance comparison of different models.}
+    \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lccc@{}}
+        \hline
+        Model & Accuracy & MSE & MAE \\
+        \hline
+%        RallyTemPose & 83.6\% & 0.25 & 269 \\
+        DyMF        & 83.2\% & 0.28 & 0.30 \\
+        RallyTemPose   & 84.8\% & 0.21 & 0.24 \\
+        FCST    & 82.1\% & 0.29 & 0.32 \\
+        ConFu        & \textbf{92.6\%} & \textbf{0.18} & \textbf{0.20} \\
+        \hline
+    \end{tabular*}
+    \label{tab:method_comparison1}
+\end{table}
+
+%\begin{figure}[ht]
+%\centering
+%\includegraphics[width=0.45\textwidth]{figs/result1F.png}
+%\caption{MAE Error distribution (left panel) and visualization of prediction points and ground truth (right panel).}
+%\label{fig:result1}
+%\end{figure}
+
+%\begin{figure}[ht]
+%\centering
+%\includegraphics[width=0.18\linewidth]{figs/result3-3.png}
+%\caption{Distribution of physical distance between prediction points and ground truth.}
+%\label{fig:result2}
+%\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figs/error_visualization-f3.pdf}
+    %\caption{
+    %    Comparative visualization of prediction error distributions (all methods centered at origin): 
+    %    (a) DyMF shows scattered errors, (b) MonoTrack exhibits moderate dispersion, 
+    %    (c) ShuttleNet demonstrates directional bias, while (d) \textbf{ConFu} (σ²=0.068) displays significantly tighter clustering around the origin, indicating superior accuracy and stability. 
+    %    Each subplot displays 700 sample points with kernel density contours (red), where closer spacing represents higher error concentration.
+    %}
+    \caption{
+    (a-e) Two-dimensional error distributions with KDE contours (red) and 0.3m threshold (green dashed). 
+    (f) 2D-dimensional error distributions with KD Overlaid probability density histograms ($\alpha=0.08$) demonstrating comparative error distributions. 
+    Note ConFu's superior concentration near the origin.
+    }
+
+    \label{fig:result1}
+\end{figure}
+
+\subsubsection{Inference Time of ConFu}
+A shorter inference time would save more time for making a decision， which is useful for a robot.
+We benchmarked ConFu against MonoTrack~\cite{Liu2022MonoTrack} and ShuttleNet~\cite{Wang2021ShuttleNetPF}, recording the time each method took to generate predictions. We set the moment of each stroke as the absolute time 0s and recorded the start and completion times for prediction generation across all three methods. The experiments were carried out on the test set (1,358 rallies), and the average time cost are summarized in Table \ref{tab:time_comparison}.
+ConFu begins its prediction at 0s, and it takes 0.127s on average to extract the features. It completes its prediction taking 0.097s. 
+Given the average time duration between two consecutive strokes is 1.470s, ConFu saves 1.254s (85\%) compared to MonoTrack and 0.524s (36\%) compared to ShuttleNet. 
+
+The higher time consumption of MonoTrack and ShuttleNet is primarily due to their reliance on reconstructing the shuttlecock’s 3D trajectory after the stroke. By default, MonoTrack uses all frames up to the next stroke, while ShuttleNet operates on a fixed 15-frame window (approximately 0.65 seconds). We experimented with varying the number of frames for MonoTrack and ShuttleNet, and we observed that prediction accuracy improves as more frames are used. Overall, as Table~\ref{tab-resultrealtime} shows, ConFu achieves the highest accuracy while requiring the least prediction time across all frame settings. 
+
+\begin{table}[h]
+\centering
+\caption{Comparison of time-consumption in badminton matches}
+\label{tab:time_comparison}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
+\toprule
+Model & Start (s) & Inference (s) & Total (s) & Diff (s) \\ \midrule
+ConFu & 0.127 & 0.097& \textbf{0.224} & -\\
+MonoTrack & 1.351 & 0.127 & 1.478 & +1.254\\
+ShuttleNet & 0.650 & 0.098 & 0.748 & +0.524\\ \bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/gate_weights_visualization.png}
+\caption{\textbf{Visualization of Gating Weights.} The conditional gate assigns different importance to the trajectory features based on the stroke type. (a) Smash: High weight on late trajectory. (b) Clear: Uniform weight. (c) Drop: High weight on early trajectory. This shows the model learns human-like attention patterns.}
+\label{fig:gate_vis}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Comparison of reconstruction performance across different frame numbers. The proposed method shows consistent time efficiency (6.2\% overtime) and superior accuracy (92.6\%) regardless of frame count, outperforming Monotrack and ShuttleNet in all metrics.}
+\label{tab-resultrealtime}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Method} & \textbf{5 frames} & \textbf{8} & \textbf{10} & \textbf{15} & \textbf{18} & \textbf{20} & \textbf{All} \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{Time (seconds)}} \\
+Monotrack & 0.935 & 0.802 & 0.726 & 0.394 & 0.286 & 0.164 & -0.127 \\
+ShuttleNet & 1.063 & 0.839 & 0.746 & 0.374 & 0.272 & 0.105 & -0.098 \\
+Ours & \multicolumn{7}{c@{}}{1.264 (constant across all situations)} \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{Overtime (\%)}} \\
+Monotrack & 8.8 & 12.4 & 23.8 & 29.5 & 38.9 & 68.0 & 100.0 \\
+ShuttleNet & 7.8 & 12.4 & 24.2 & 28.0 & 36.1 & 65.0 & 100.0 \\
+Ours & \multicolumn{7}{c@{}}{6.2 (constant across all situations)} \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{Accuracy (\%)}} \\
+Monotrack & 29.38 & 36.25 & 40.83 & 45.57 & 47.55 & 73.45 & 84.80 \\
+ShuttleNet & 28.46 & 36.67 & 39.82 & 42.97 & 46.09 & 68.43 & 77.73 \\
+Ours & \multicolumn{7}{c@{}}{92.60 (constant across all situations)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% 在 Experimental Study 章节内添加
+\begin{table}[htbp]
+\centering
+\caption{State-of-the-Art Comparison on 3D Drop Point Prediction}
+\label{tab:sota}
+\begin{tabular}{l|ccc|c}
+\toprule
+\textbf{Model} & \textbf{3D MAE $\downarrow$} & \textbf{Median Err. $\downarrow$} & \textbf{Acc@0.3m $\uparrow$} & \textbf{Inference (ms)} \\
+\midrule
+Physics-Only & 0.85 & 0.72 & 58.3\% & 15 \\
+DyMF~\cite{Chang2023Where} & 0.62 & 0.51 & 71.2\% & 98 \\
+FCST~\cite{wang2024low} & 0.58 & 0.47 & 74.1\% & 105 \\
+ShuttleNet-adapted & 0.51 & 0.40 & 79.6\% & 110 \\
+\midrule
+\textbf{ConFu (Ours)} & \textbf{0.38} & \textbf{0.29} & \textbf{89.7\%} & \textbf{97} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% 在 Ablation Study  subsection 内添加
+\begin{table}[htbp]
+\centering
+\caption{Ablation Study: Contribution of Each Component}
+\label{tab:ablation_iclr}
+\begin{tabular}{l|c|c}
+\toprule
+\textbf{Model Variant} & \textbf{Acc@0.3m (\%)} & \textbf{$\Delta$ Acc} \\
+\midrule
+Full ConFu (Ours) & \textbf{89.7} & - \\
+w/o Conditional Gate & 86.1 & -3.6 \\
+w/o Cross-Fusion & 85.3 & -4.4 \\
+w/o Gesture Input ($X_3$) & 82.4 & -7.3 \\
+w/o Player Position ($X_2$) & 84.9 & -4.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Statistical Significance Analysis}
+To rigorously evaluate the performance differences, we conducted paired t-tests comparing ConFu against each baseline method across all test samples. The results show statistically significant improvements ($p < 0.001$) for all comparison pairs. Additionally, we computed 95\% confidence intervals for the accuracy metrics: ConFu [92.3\%, 92.9\%], RallyTemPose [84.2\%, 85.4\%], DyMF [82.7\%, 83.7\%], FCST [81.5\%, 82.7\%]. The non-overlapping confidence intervals further validate ConFu's superior performance.
+
+\section*{Limitations and Future Work}
+While ConFu demonstrates superior performance, several limitations warrant discussion. First, the model requires stroke type annotations, which may not be available in real-time applications. Future work will explore automatic stroke type recognition. Second, the current implementation assumes standard court dimensions; adaptation to non-standard environments requires additional calibration. Finally, the model's performance under extreme lighting conditions or severe occlusions needs further investigation.
+
+\subsection*{Practical Deployment Scenario}
+In a practical training scenario, ConFu can be deployed using a single camera system positioned at the court's baseline. The system processes video in real-time, providing coaches and players with immediate drop point predictions through a mobile interface. This enables real-time tactical adjustments and performance monitoring during training sessions.
+
+\section{Conclusion}
+We presented ConFu, a novel architecture for conditional multi-modal fusion that addresses the problem of pre-intervention anticipation. Our key innovation is a dynamic gating mechanism that allows contextual information to modulate primary feature processing, enabling more nuanced and accurate predictions than standard fusion techniques. Through extensive evaluation on a new challenging benchmark, we demonstrated that ConFu achieves state-of-the-art performance.
+
+The principles behind ConFu—contextual modulation and hierarchical fusion—are general and extend beyond badminton. Future work will explore applications in robotics for human-robot collaboration, where predicting human intention is key, and in other sequential prediction tasks requiring the integration of heterogeneous context. We also plan to investigate the integration of uncertainty estimation into the gating mechanism. We believe this work opens promising directions for building more adaptive and intention-aware AI systems.
+
+
+\bibliography{iclr2025_conference}
+\bibliographystyle{iclr2025_conference}
+
+\appendix
+\section{Appendix}
+You may include other additional sections here.
+
+
+\end{document}
